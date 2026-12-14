@@ -454,7 +454,7 @@ export function RichTextDocument({
       onInput={handleInput}
       onPaste={handlePaste}
       onKeyDown={handleKeyDown}
-      className={`rich-doc-surface flex min-h-[52vh] flex-1 cursor-text flex-col gap-1 focus:outline-none ${
+      className={`rich-doc-surface block min-h-[52vh] cursor-text pb-16 focus:outline-none ${
         isDocEmpty ? "is-empty" : ""
       }`}
     />

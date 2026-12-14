@@ -141,7 +141,12 @@ dialog::backdrop {
 }
 
 .rich-doc-block {
+  display: block;
   min-height: 1.65rem;
+}
+
+.rich-doc-block + .rich-doc-block {
+  margin-top: 0.35rem;
 }
 
 .rich-doc-block[data-list-prefix] {

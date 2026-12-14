@@ -488,7 +488,7 @@ export function NoteEditor({ onMobileBack, onNoteDeleted } = {}) {
           : t("saveStatusSaved");
 
   return (
-    <article className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-4 p-5 md:p-8">
+    <article className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-4 p-5 md:p-8">
       <div
         className="flex flex-wrap items-center justify-between gap-3 border-b pb-4"
         style={{ borderColor: "var(--border-subtle)" }}
