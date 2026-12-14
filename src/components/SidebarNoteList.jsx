@@ -25,9 +25,11 @@ export function SidebarNoteList({ visibilityClass = "flex", onOpenNote }) {
     error,
     refreshNotes,
     createNewNote,
+    removeNote,
   } = useNotes();
 
   const [showSignOutDialog, setShowSignOutDialog] = useState(false);
+  const [pendingDeleteNote, setPendingDeleteNote] = useState(null);
   const searchInputId = useId();
   const errorCopy = getErrorCopy(error, t);
 
@@ -195,31 +197,47 @@ export function SidebarNoteList({ visibilityClass = "flex", onOpenNote }) {
             {visibleNotes.map((note) => {
               const isSelected = note.id === selectedNoteId;
               const previewText = extractNotePlainText(note.blocks);
+              const noteTitle = note.title?.trim() || t("untitledNote");
               return (
                 <li key={note.id} className="ssc-note-item">
-                  <button
-                    type="button"
-                    aria-current={isSelected ? "true" : undefined}
-                    onClick={() => {
-                      setSelectedNoteId(note.id);
-                      onOpenNote?.();
-                    }}
-                    className="ssc-card min-h-[44px] w-full rounded-2xl border p-3.5 text-left"
+                  <div
+                    className="ssc-card flex items-start gap-1 rounded-2xl border transition-colors"
                     style={{
                       backgroundColor: isSelected ? "var(--bg-subtle)" : "var(--bg-canvas)",
                       borderColor: isSelected ? "var(--brand-primary)" : "var(--border-subtle)",
                     }}
                   >
-                    <p className="truncate text-sm font-semibold">
-                      {note.title?.trim() || t("untitledNote")}
-                    </p>
-                    <p className="mt-1 line-clamp-2 text-xs" style={{ color: "var(--text-muted)" }}>
-                      {previewText || t("emptyPreview")}
-                    </p>
-                    <p className="mt-2 text-xs font-medium" style={{ color: "var(--brand-primary)" }}>
-                      {formatNoteDate(note.updatedAt, locale)}
-                    </p>
-                  </button>
+                    <button
+                      type="button"
+                      aria-current={isSelected ? "true" : undefined}
+                      onClick={() => {
+                        setSelectedNoteId(note.id);
+                        onOpenNote?.();
+                      }}
+                      className="min-h-[44px] min-w-0 flex-1 rounded-2xl p-3.5 pr-1 text-left"
+                    >
+                      <p className="truncate text-sm font-semibold">{noteTitle}</p>
+                      <p className="mt-1 line-clamp-2 text-xs" style={{ color: "var(--text-muted)" }}>
+                        {previewText || t("emptyPreview")}
+                      </p>
+                      <p className="mt-2 text-xs font-medium" style={{ color: "var(--brand-primary)" }}>
+                        {formatNoteDate(note.updatedAt, locale)}
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isMutating}
+                      aria-label={t("deleteNoteAria", { title: noteTitle })}
+                      title={t("deleteNoteButton")}
+                      onClick={() => setPendingDeleteNote(note)}
+                      className="ssc-btn-danger mt-1.5 mr-1.5 flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl disabled:opacity-50"
+                      style={{ color: "var(--error-text)" }}
+                    >
+                      <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                        <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
+                      </svg>
+                    </button>
+                  </div>
                 </li>
               );
             })}
@@ -254,6 +272,23 @@ export function SidebarNoteList({ visibilityClass = "flex", onOpenNote }) {
           signOut();
         }}
         onCancel={() => setShowSignOutDialog(false)}
+        isDanger
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteNote)}
+        title={t("deleteNoteConfirmTitle")}
+        body={t("deleteNoteConfirmBody")}
+        confirmLabel={t("deleteNote")}
+        confirmCountdownLabel={(seconds) => t("deleteNoteCountdown", { seconds })}
+        cancelLabel={t("cancel")}
+        countdownMs={2000}
+        onConfirm={() => {
+          const targetId = pendingDeleteNote?.id;
+          setPendingDeleteNote(null);
+          if (targetId) removeNote(targetId);
+        }}
+        onCancel={() => setPendingDeleteNote(null)}
         isDanger
       />
     </aside>

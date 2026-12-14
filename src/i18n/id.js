@@ -65,7 +65,10 @@ export const id = {
   toolbarBulletList: "Daftar poin",
   toolbarNumberedList: "Daftar bernomor",
   toolbarAlphaList: "Daftar huruf",
-  deleteNote: "Hapus catatan",
+  deleteNote: "Hapus",
+  deleteNoteButton: "Hapus catatan",
+  deleteNoteCountdown: "Hapus ({seconds} dtk)",
+  deleteNoteAria: "Hapus {title}",
   deleteNoteConfirmTitle: "Hapus catatan ini?",
   deleteNoteConfirmBody: "Catatan ini akan dihapus dari daftar sinkronisasi di semua perangkatmu.",
 

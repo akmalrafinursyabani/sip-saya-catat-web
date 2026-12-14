@@ -28,6 +28,8 @@
   --error-bg: light-dark(#fdecec, #3b1719);
   --error-text: light-dark(#9b1c1c, #ffb4ab);
   --error-border: light-dark(#dc2626, #f87171);
+  --error-solid: light-dark(#c62828, #d93838);
+  --error-on-solid: #ffffff;
   --focus-ring: light-dark(#2d6a4f, #84d2a4);
 }
 
@@ -209,4 +211,26 @@ dialog::backdrop {
 .ssc-note-item {
   content-visibility: auto;
   contain-intrinsic-size: auto 96px;
+}
+
+/* 2s left-to-right danger fill countdown animation on destructive confirm button */
+@keyframes ssc-danger-fill {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0% 0 0);
+  }
+}
+
+.ssc-danger-fill-wave {
+  animation-name: ssc-danger-fill;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ssc-danger-fill-wave {
+    animation-duration: 1ms !important;
+  }
 }
