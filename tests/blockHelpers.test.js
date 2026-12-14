@@ -3,16 +3,23 @@ import {
   BLOCK_TYPES,
   INLINE_STYLES,
   applyTextDiffToSpans,
+  blockPosToFlatOffset,
+  blocksToFlatText,
   computeListPrefixes,
   detectListShortcut,
+  flatOffsetToBlockPos,
+  getActiveStylesAcrossBlocks,
   getActiveStylesAtRange,
   getBlockPlainText,
   handleBackspaceAtBlockStart,
   normalizeBlocks,
   normalizeSpans,
+  replaceRangeAcrossBlocks,
   serializeNoteForApi,
+  setBlockTypeAcrossRange,
   splitBlockAtOffset,
   toggleSpanStyle,
+  toggleStyleAcrossBlocks,
 } from "../src/utils/blockHelpers.js";
 
 describe("normalizeSpans & normalizeBlocks", () => {
@@ -253,5 +260,67 @@ describe("Android <-> Web JSON schema round-trip compatibility", () => {
       { text: "offline sync", styles: ["bold", "underline"] },
       { text: " cleanly", styles: [] },
     ]);
+  });
+});
+
+describe("Multi-block document selection, styling, deletion & paste", () => {
+  const sampleDoc = [
+    { id: "b1", type: "body", spans: [{ text: "First line", styles: [] }] },
+    { id: "b2", type: "body", spans: [{ text: "Second line", styles: ["italic"] }] },
+    { id: "b3", type: "body", spans: [{ text: "Third line", styles: [] }] },
+  ];
+
+  it("maps flat document offsets accurately across block boundaries", () => {
+    expect(blocksToFlatText(sampleDoc)).toBe("First line\nSecond line\nThird line");
+    expect(flatOffsetToBlockPos(sampleDoc, 0)).toEqual({ blockIndex: 0, localOffset: 0 });
+    expect(flatOffsetToBlockPos(sampleDoc, 11)).toEqual({ blockIndex: 1, localOffset: 0 });
+    expect(blockPosToFlatOffset(sampleDoc, 2, 5)).toBe(28);
+  });
+
+  it("toggles inline styles and block types across multi-block Shift+Arrow / mouse selections", () => {
+    // Highlight from "line" in block 0 (offset 6) through "Second" in block 1 (offset 17)
+    const bolded = toggleStyleAcrossBlocks(sampleDoc, 6, 17, "bold");
+    expect(bolded[0].spans).toEqual([
+      { text: "First ", styles: [] },
+      { text: "line", styles: ["bold"] },
+    ]);
+    expect(bolded[1].spans).toEqual([
+      { text: "Second", styles: ["bold", "italic"] },
+      { text: " line", styles: ["italic"] },
+    ]);
+    expect([...getActiveStylesAcrossBlocks(bolded, 6, 17)]).toEqual(["bold"]);
+
+    // Toggling again removes bold cleanly across both blocks while preserving italic
+    const unbolded = toggleStyleAcrossBlocks(bolded, 6, 17, "bold");
+    expect(unbolded[0].spans).toEqual([{ text: "First line", styles: [] }]);
+    expect(unbolded[1].spans).toEqual([{ text: "Second line", styles: ["italic"] }]);
+
+    // Converting blocks 0..2 into a bullet list updates every block in range
+    const bulleted = setBlockTypeAcrossRange(sampleDoc, 0, 30, "bullet_list");
+    expect(bulleted.map((b) => b.type)).toEqual(["bullet_list", "bullet_list", "bullet_list"]);
+  });
+
+  it("deletes across multiple blocks and supports multi-line paste while preserving untouched styles", () => {
+    // Delete from offset 6 ("line\nSecond line\nThird ") through offset 29, keeping "First " + "line"
+    const deleted = replaceRangeAcrossBlocks(sampleDoc, 6, 29, "");
+    expect(deleted.blocks).toHaveLength(1);
+    expect(getBlockPlainText(deleted.blocks[0])).toBe("First line");
+    expect(deleted.caretOffset).toBe(6);
+
+    // Multi-line paste inserts clean blocks and places caret at the end of pasted text
+    const pasted = replaceRangeAcrossBlocks(
+      [{ id: "b1", type: "body", spans: [{ text: "Start End", styles: [] }] }],
+      6,
+      6,
+      "Alpha\nBeta\n",
+      ["bold"],
+    );
+    expect(pasted.blocks).toHaveLength(3);
+    expect(pasted.blocks[0].spans).toEqual([
+      { text: "Start ", styles: [] },
+      { text: "Alpha", styles: ["bold"] },
+    ]);
+    expect(pasted.blocks[1].spans).toEqual([{ text: "Beta", styles: ["bold"] }]);
+    expect(pasted.blocks[2].spans).toEqual([{ text: "End", styles: [] }]);
   });
 });

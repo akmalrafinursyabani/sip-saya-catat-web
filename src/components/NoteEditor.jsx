@@ -3,23 +3,29 @@ import { useLocale } from "../context/LocaleContext.jsx";
 import { useNotes } from "../context/NotesContext.jsx";
 import {
   applyTextDiffToSpans,
+  blockPosToFlatOffset,
+  blocksToFlatText,
   computeListPrefixes,
   detectListShortcut,
-  getActiveStylesAtRange,
+  flatOffsetToBlockPos,
+  getActiveStylesAcrossBlocks,
   getBlockPlainText,
   handleBackspaceAtBlockStart,
   normalizeBlocks,
+  replaceRangeAcrossBlocks,
+  setBlockTypeAcrossRange,
   splitBlockAtOffset,
-  toggleSpanStyle,
+  toggleStyleAcrossBlocks,
 } from "../utils/blockHelpers.js";
 import { getErrorCopy } from "../utils/errorCopy.js";
 import { formatNoteDate } from "../utils/formatDate.js";
 import { ConfirmDialog } from "./ConfirmDialog.jsx";
 import { FriendlyBanner } from "./FriendlyBanner.jsx";
-import { RichTextBlock } from "./RichTextBlock.jsx";
+import { RichTextDocument } from "./RichTextDocument.jsx";
 import { RichTextToolbar } from "./RichTextToolbar.jsx";
 
 const AUTOSAVE_DEBOUNCE_MS = 600;
+const INITIAL_SELECTION = { anchor: 0, focus: 0, start: 0, end: 0 };
 
 export function NoteEditor({ onMobileBack, onNoteDeleted } = {}) {
   const { locale, t } = useLocale();
@@ -27,16 +33,18 @@ export function NoteEditor({ onMobileBack, onNoteDeleted } = {}) {
 
   const [draftTitle, setDraftTitle] = useState("");
   const [draftBlocks, setDraftBlocks] = useState(() => normalizeBlocks([]));
-  const [activeBlockId, setActiveBlockId] = useState(null);
-  const [selectionRange, setSelectionRange] = useState({ start: 0, end: 0 });
+  const [selection, setSelection] = useState(INITIAL_SELECTION);
   const [typingStyles, setTypingStyles] = useState(() => new Set());
   const [saveStatus, setSaveStatus] = useState("saved"); // "saved" | "unsaved" | "saving" | "error"
   const [saveError, setSaveError] = useState(null);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
 
   const titleInputId = useId();
-  const blockHandlesRef = useRef(new Map());
-  const selectionRef = useRef({ blockId: null, start: 0, end: 0 });
+  const docHandleRef = useRef(null);
+  const draftBlocksRef = useRef(draftBlocks);
+  draftBlocksRef.current = draftBlocks;
+
+  const selectionRef = useRef(INITIAL_SELECTION);
   const saveTimerRef = useRef(null);
   const activeNoteIdRef = useRef(null);
   const lastSyncedUpdatedAtRef = useRef(null);
@@ -87,7 +95,8 @@ export function NoteEditor({ onMobileBack, onNoteDeleted } = {}) {
     if (!selectedNote) {
       setDraftTitle("");
       setDraftBlocks(normalizeBlocks([]));
-      setActiveBlockId(null);
+      setSelection(INITIAL_SELECTION);
+      selectionRef.current = INITIAL_SELECTION;
       setTypingStyles(new Set());
       setSaveStatus("saved");
       setSaveError(null);
@@ -97,16 +106,14 @@ export function NoteEditor({ onMobileBack, onNoteDeleted } = {}) {
     const normalized = normalizeBlocks(selectedNote.blocks);
     setDraftTitle(selectedNote.title ?? "");
     setDraftBlocks(normalized);
-    const firstId = normalized[0]?.id ?? null;
-    setActiveBlockId(firstId);
-    setSelectionRange({ start: 0, end: 0 });
-    selectionRef.current = { blockId: firstId, start: 0, end: 0 };
+    setSelection(INITIAL_SELECTION);
+    selectionRef.current = INITIAL_SELECTION;
     setTypingStyles(new Set());
     setSaveStatus("saved");
     setSaveError(null);
   }, [selectedNote?.id, flushPendingSave]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Reflect remote updates (e.g., edited on Android and refreshed) when editor has no unsaved local edits
+  // Reflect remote updates (e.g., edited on Android and refreshed) when editor has no unsaved edits
   useEffect(() => {
     if (!selectedNote || isDirtyRef.current) return;
     if (selectedNote.updatedAt && selectedNote.updatedAt !== lastSyncedUpdatedAtRef.current) {
@@ -114,13 +121,9 @@ export function NoteEditor({ onMobileBack, onNoteDeleted } = {}) {
       const normalized = normalizeBlocks(selectedNote.blocks);
       setDraftTitle(selectedNote.title ?? "");
       setDraftBlocks(normalized);
-      setActiveBlockId((curr) =>
-        curr && normalized.some((b) => b.id === curr) ? curr : normalized[0]?.id ?? null,
-      );
     }
   }, [selectedNote]);
 
-  // Flush pending edits on unmount
   useEffect(() => {
     return () => {
       if (saveTimerRef.current) {
@@ -147,37 +150,42 @@ export function NoteEditor({ onMobileBack, onNoteDeleted } = {}) {
     [updateNoteLocal, flushPendingSave],
   );
 
-  const registerBlockHandle = useCallback((blockId, handle) => {
-    if (handle) {
-      blockHandlesRef.current.set(blockId, handle);
-    } else {
-      blockHandlesRef.current.delete(blockId);
+  const registerDocHandle = useCallback((handle) => {
+    docHandleRef.current = handle;
+  }, []);
+
+  const updateSelectionState = useCallback((nextSel) => {
+    selectionRef.current = nextSel;
+    setSelection(nextSel);
+  }, []);
+
+  const handleSelectionChange = useCallback((sel) => {
+    const prev = selectionRef.current;
+    const selectionMoved = prev.anchor !== sel.anchor || prev.focus !== sel.focus;
+
+    selectionRef.current = sel;
+    setSelection(sel);
+
+    // Only sync typing styles from existing text when the caret/selection actually moved;
+    // otherwise toggling Ctrl+B/I/U at a stationary caret would get overwritten immediately.
+    if (selectionMoved) {
+      setTypingStyles(getActiveStylesAcrossBlocks(draftBlocksRef.current, sel.start, sel.end));
     }
   }, []);
-
-  const focusBlockAfterRender = useCallback((blockId, offset) => {
-    setActiveBlockId(blockId);
-    setSelectionRange({ start: offset, end: offset });
-    selectionRef.current = { blockId, start: offset, end: offset };
-    setTimeout(() => {
-      blockHandlesRef.current.get(blockId)?.focusAt(offset, offset);
-    }, 0);
-  }, []);
-
-  const activeBlock = useMemo(
-    () => draftBlocks.find((b) => b.id === activeBlockId) ?? draftBlocks[0] ?? null,
-    [draftBlocks, activeBlockId],
-  );
 
   const listPrefixes = useMemo(() => computeListPrefixes(draftBlocks), [draftBlocks]);
 
+  const activeBlockType = useMemo(() => {
+    const pos = flatOffsetToBlockPos(draftBlocks, selection.start);
+    return draftBlocks[pos.blockIndex]?.type ?? "body";
+  }, [draftBlocks, selection.start]);
+
   const activeToolbarStyles = useMemo(() => {
-    if (!activeBlock) return new Set();
-    if (selectionRange.start < selectionRange.end) {
-      return getActiveStylesAtRange(activeBlock.spans, selectionRange.start, selectionRange.end);
+    if (selection.start < selection.end) {
+      return getActiveStylesAcrossBlocks(draftBlocks, selection.start, selection.end);
     }
     return typingStyles;
-  }, [activeBlock, selectionRange, typingStyles]);
+  }, [draftBlocks, selection, typingStyles]);
 
   function handleTitleChange(nextTitle) {
     if (!selectedNote) return;
@@ -186,92 +194,113 @@ export function NoteEditor({ onMobileBack, onNoteDeleted } = {}) {
     scheduleSave(selectedNote.id, clamped, draftBlocks);
   }
 
-  function handleFocusBlock(blockId) {
-    setActiveBlockId(blockId);
-  }
-
-  function handleSelectionChange(blockId, offsets) {
-    const prev = selectionRef.current;
-    const selectionMoved =
-      prev.blockId !== blockId || prev.start !== offsets.start || prev.end !== offsets.end;
-
-    selectionRef.current = { blockId, start: offsets.start, end: offsets.end };
-    setActiveBlockId(blockId);
-    setSelectionRange(offsets);
-
-    // Only sync typing styles from existing text when the caret/selection actually moved;
-    // otherwise keyup after Ctrl+B/I/U would immediately overwrite the toggled style!
-    if (selectionMoved) {
-      const block = draftBlocks.find((b) => b.id === blockId);
-      if (block) {
-        setTypingStyles(getActiveStylesAtRange(block.spans, offsets.start, offsets.end));
-      }
-    }
-  }
-
-  function handleTextInput(blockId, nextText, offsets) {
+  function handleDomInput(snapshot, sel) {
     if (!selectedNote) return;
     const activeStylesList = [...typingStyles];
 
-    let shortcutTrimmed = 0;
-    const nextBlocks = draftBlocks.map((block) => {
-      if (block.id !== blockId) return block;
-      const updatedSpans = applyTextDiffToSpans(block.spans, nextText, activeStylesList);
-      const candidate = { ...block, spans: updatedSpans };
-      const shortcut = detectListShortcut(candidate);
-      if (shortcut.matched) {
-        shortcutTrimmed = shortcut.removedPrefixLength;
-        return shortcut.block;
-      }
-      return candidate;
-    });
+    const idsMatch =
+      Array.isArray(snapshot.alignedIds) &&
+      snapshot.alignedIds.length === draftBlocks.length &&
+      snapshot.alignedIds.every((id, i) => id === draftBlocks[i].id);
 
-    const adjustedStart = Math.max(0, offsets.start - shortcutTrimmed);
-    const adjustedEnd = Math.max(0, offsets.end - shortcutTrimmed);
-    if (shortcutTrimmed > 0) {
-      blockHandlesRef.current.get(blockId)?.queueSelection(adjustedStart, adjustedEnd);
+    if (idsMatch) {
+      let shortcutTrimmed = 0;
+      const nextBlocks = draftBlocks.map((block, index) => {
+        const nextLine = snapshot.lines[index] ?? "";
+        if (nextLine === getBlockPlainText(block)) return block;
+
+        const updatedSpans = applyTextDiffToSpans(block.spans, nextLine, activeStylesList);
+        const candidate = { ...block, spans: updatedSpans };
+        const shortcut = detectListShortcut(candidate);
+        if (shortcut.matched) {
+          shortcutTrimmed = shortcut.removedPrefixLength;
+          return shortcut.block;
+        }
+        return candidate;
+      });
+
+      const nextAnchor = Math.max(0, sel.anchor - shortcutTrimmed);
+      const nextFocus = Math.max(0, sel.focus - shortcutTrimmed);
+      const adjustedSel = {
+        anchor: nextAnchor,
+        focus: nextFocus,
+        start: Math.min(nextAnchor, nextFocus),
+        end: Math.max(nextAnchor, nextFocus),
+      };
+
+      if (shortcutTrimmed > 0) {
+        docHandleRef.current?.queueSelection(adjustedSel.anchor, adjustedSel.focus);
+      }
+
+      updateSelectionState(adjustedSel);
+      setDraftBlocks(nextBlocks);
+      scheduleSave(selectedNote.id, draftTitle, nextBlocks);
+      return;
     }
 
-    selectionRef.current = { blockId, start: adjustedStart, end: adjustedEnd };
-    setDraftBlocks(nextBlocks);
-    setSelectionRange({ start: adjustedStart, end: adjustedEnd });
-    scheduleSave(selectedNote.id, draftTitle, nextBlocks);
+    // Multi-block DOM mutation (e.g. typing over a cross-block selection or mobile IME edit)
+    const oldFlat = blocksToFlatText(draftBlocks);
+    const newFlat = snapshot.flatText;
+
+    let prefixLen = 0;
+    const minLen = Math.min(oldFlat.length, newFlat.length);
+    while (prefixLen < minLen && oldFlat[prefixLen] === newFlat[prefixLen]) {
+      prefixLen += 1;
+    }
+
+    let oldSuffixIdx = oldFlat.length;
+    let newSuffixIdx = newFlat.length;
+    while (
+      oldSuffixIdx > prefixLen &&
+      newSuffixIdx > prefixLen &&
+      oldFlat[oldSuffixIdx - 1] === newFlat[newSuffixIdx - 1]
+    ) {
+      oldSuffixIdx -= 1;
+      newSuffixIdx -= 1;
+    }
+
+    const insertedFlat = newFlat.slice(prefixLen, newSuffixIdx);
+    const replaced = replaceRangeAcrossBlocks(
+      draftBlocks,
+      prefixLen,
+      oldSuffixIdx,
+      insertedFlat,
+      activeStylesList,
+    );
+
+    const nextSel = {
+      anchor: replaced.caretOffset,
+      focus: replaced.caretOffset,
+      start: replaced.caretOffset,
+      end: replaced.caretOffset,
+    };
+    docHandleRef.current?.queueSelection(nextSel.anchor, nextSel.focus);
+    updateSelectionState(nextSel);
+    setDraftBlocks(replaced.blocks);
+    scheduleSave(selectedNote.id, draftTitle, replaced.blocks);
   }
 
   function handleSelectBlockType(nextType) {
-    if (!selectedNote || !activeBlock) return;
-    const nextBlocks = draftBlocks.map((block) =>
-      block.id === activeBlock.id ? { ...block, type: nextType } : block,
-    );
+    if (!selectedNote) return;
+    const liveSel = docHandleRef.current?.getSelection() ?? selectionRef.current;
+    const nextBlocks = setBlockTypeAcrossRange(draftBlocks, liveSel.start, liveSel.end, nextType);
+    docHandleRef.current?.queueSelection(liveSel.anchor, liveSel.focus);
     setDraftBlocks(nextBlocks);
     scheduleSave(selectedNote.id, draftTitle, nextBlocks);
   }
 
-  function handleToggleInlineStyle(blockId, style, explicitOffsets = null) {
+  function handleToggleInlineStyle(style, explicitSel = null) {
     if (!selectedNote) return;
-    const targetId = blockId ?? activeBlock?.id;
-    const targetBlock = draftBlocks.find((b) => b.id === targetId);
-    if (!targetBlock) return;
+    const liveSel = explicitSel ?? docHandleRef.current?.getSelection() ?? selectionRef.current;
+    updateSelectionState(liveSel);
 
-    const offsets =
-      explicitOffsets ??
-      blockHandlesRef.current.get(targetId)?.getSelectionOffsets() ??
-      selectionRange;
-
-    selectionRef.current = { blockId: targetId, start: offsets.start, end: offsets.end };
-    setSelectionRange(offsets);
-
-    if (offsets.start < offsets.end) {
-      const nextSpans = toggleSpanStyle(targetBlock.spans, offsets.start, offsets.end, style);
-      const nextBlocks = draftBlocks.map((block) =>
-        block.id === targetId ? { ...block, spans: nextSpans } : block,
-      );
-      blockHandlesRef.current.get(targetId)?.queueSelection(offsets.start, offsets.end);
+    if (liveSel.start < liveSel.end) {
+      const nextBlocks = toggleStyleAcrossBlocks(draftBlocks, liveSel.start, liveSel.end, style);
+      docHandleRef.current?.queueSelection(liveSel.anchor, liveSel.focus);
       setDraftBlocks(nextBlocks);
-      setTypingStyles(getActiveStylesAtRange(nextSpans, offsets.start, offsets.end));
+      setTypingStyles(getActiveStylesAcrossBlocks(nextBlocks, liveSel.start, liveSel.end));
       scheduleSave(selectedNote.id, draftTitle, nextBlocks);
     } else {
-      // Collapsed cursor: toggle active typing style for upcoming keystrokes
       setTypingStyles((prev) => {
         const next = new Set(prev);
         if (next.has(style)) next.delete(style);
@@ -281,79 +310,152 @@ export function NoteEditor({ onMobileBack, onNoteDeleted } = {}) {
     }
   }
 
-  function handleEnter(blockId, offset) {
+  function handleEnter(sel) {
     if (!selectedNote) return;
-    const idx = draftBlocks.findIndex((b) => b.id === blockId);
-    if (idx === -1) return;
+    let workingBlocks = draftBlocks;
+    let caretFlat = sel.start;
 
-    const result = splitBlockAtOffset(draftBlocks[idx], offset);
-    if (result.exitedList) {
-      const nextBlocks = draftBlocks.map((b, i) => (i === idx ? result.beforeBlock : b));
-      setDraftBlocks(nextBlocks);
-      scheduleSave(selectedNote.id, draftTitle, nextBlocks);
-      focusBlockAfterRender(result.beforeBlock.id, 0);
-      return;
+    if (sel.start < sel.end) {
+      const collapsed = replaceRangeAcrossBlocks(draftBlocks, sel.start, sel.end, "");
+      workingBlocks = collapsed.blocks;
+      caretFlat = collapsed.caretOffset;
     }
 
-    const nextBlocks = [
-      ...draftBlocks.slice(0, idx),
-      result.beforeBlock,
-      result.afterBlock,
-      ...draftBlocks.slice(idx + 1),
-    ];
-    setDraftBlocks(nextBlocks);
+    const pos = flatOffsetToBlockPos(workingBlocks, caretFlat);
+    const result = splitBlockAtOffset(workingBlocks[pos.blockIndex], pos.localOffset);
+
+    let nextBlocks;
+    let nextFlat;
+    if (result.exitedList) {
+      nextBlocks = workingBlocks.map((b, i) => (i === pos.blockIndex ? result.beforeBlock : b));
+      nextFlat = blockPosToFlatOffset(nextBlocks, pos.blockIndex, 0);
+    } else {
+      nextBlocks = [
+        ...workingBlocks.slice(0, pos.blockIndex),
+        result.beforeBlock,
+        result.afterBlock,
+        ...workingBlocks.slice(pos.blockIndex + 1),
+      ];
+      nextFlat = blockPosToFlatOffset(nextBlocks, pos.blockIndex + 1, 0);
+    }
+
+    const nextSel = { anchor: nextFlat, focus: nextFlat, start: nextFlat, end: nextFlat };
+    docHandleRef.current?.queueSelection(nextFlat, nextFlat);
+    updateSelectionState(nextSel);
     setTypingStyles(new Set());
+    setDraftBlocks(nextBlocks);
     scheduleSave(selectedNote.id, draftTitle, nextBlocks);
-    focusBlockAfterRender(result.afterBlock.id, 0);
   }
 
-  function handleBackspaceAtStart(blockId) {
-    if (!selectedNote) return;
-    const idx = draftBlocks.findIndex((b) => b.id === blockId);
-    if (idx === -1) return;
+  function handleBackspace(sel) {
+    if (!selectedNote) return false;
 
-    const prevBlock = idx > 0 ? draftBlocks[idx - 1] : null;
-    const currBlock = draftBlocks[idx];
+    if (sel.start < sel.end) {
+      const replaced = replaceRangeAcrossBlocks(draftBlocks, sel.start, sel.end, "");
+      const nextSel = {
+        anchor: replaced.caretOffset,
+        focus: replaced.caretOffset,
+        start: replaced.caretOffset,
+        end: replaced.caretOffset,
+      };
+      docHandleRef.current?.queueSelection(nextSel.anchor, nextSel.focus);
+      updateSelectionState(nextSel);
+      setTypingStyles(
+        getActiveStylesAcrossBlocks(replaced.blocks, nextSel.start, nextSel.end),
+      );
+      setDraftBlocks(replaced.blocks);
+      scheduleSave(selectedNote.id, draftTitle, replaced.blocks);
+      return true;
+    }
+
+    const pos = flatOffsetToBlockPos(draftBlocks, sel.start);
+    if (pos.localOffset !== 0) return false;
+
+    const prevBlock = pos.blockIndex > 0 ? draftBlocks[pos.blockIndex - 1] : null;
+    const currBlock = draftBlocks[pos.blockIndex];
     const result = handleBackspaceAtBlockStart(prevBlock, currBlock);
 
-    if (result.action === "noop") return;
+    if (result.action === "noop") return false;
 
+    let nextBlocks;
+    let nextFlat;
     if (result.action === "convert_to_body") {
-      const nextBlocks = draftBlocks.map((b, i) => (i === idx ? result.updatedBlock : b));
-      setDraftBlocks(nextBlocks);
-      scheduleSave(selectedNote.id, draftTitle, nextBlocks);
-      focusBlockAfterRender(result.updatedBlock.id, 0);
-      return;
+      nextBlocks = draftBlocks.map((b, i) => (i === pos.blockIndex ? result.updatedBlock : b));
+      nextFlat = blockPosToFlatOffset(nextBlocks, pos.blockIndex, 0);
+    } else {
+      nextBlocks = [
+        ...draftBlocks.slice(0, pos.blockIndex - 1),
+        result.mergedBlock,
+        ...draftBlocks.slice(pos.blockIndex + 1),
+      ];
+      nextFlat = blockPosToFlatOffset(nextBlocks, pos.blockIndex - 1, result.caretOffset);
     }
 
-    const nextBlocks = [
-      ...draftBlocks.slice(0, idx - 1),
-      result.mergedBlock,
-      ...draftBlocks.slice(idx + 1),
-    ];
+    const nextSel = { anchor: nextFlat, focus: nextFlat, start: nextFlat, end: nextFlat };
+    docHandleRef.current?.queueSelection(nextFlat, nextFlat);
+    updateSelectionState(nextSel);
     setDraftBlocks(nextBlocks);
     scheduleSave(selectedNote.id, draftTitle, nextBlocks);
-    focusBlockAfterRender(result.mergedBlock.id, result.caretOffset);
+    return true;
   }
 
-  function handleNavigateBlock(blockId, direction) {
-    const idx = draftBlocks.findIndex((b) => b.id === blockId);
-    if (idx === -1) return;
+  function handleDeleteKey(sel) {
+    if (!selectedNote) return false;
 
-    if (direction === "up" && idx > 0) {
-      const prev = draftBlocks[idx - 1];
-      focusBlockAfterRender(prev.id, getBlockPlainText(prev).length);
-    } else if (direction === "down" && idx < draftBlocks.length - 1) {
-      const next = draftBlocks[idx + 1];
-      focusBlockAfterRender(next.id, 0);
+    if (sel.start < sel.end) {
+      const replaced = replaceRangeAcrossBlocks(draftBlocks, sel.start, sel.end, "");
+      const nextSel = {
+        anchor: replaced.caretOffset,
+        focus: replaced.caretOffset,
+        start: replaced.caretOffset,
+        end: replaced.caretOffset,
+      };
+      docHandleRef.current?.queueSelection(nextSel.anchor, nextSel.focus);
+      updateSelectionState(nextSel);
+      setDraftBlocks(replaced.blocks);
+      scheduleSave(selectedNote.id, draftTitle, replaced.blocks);
+      return true;
     }
+
+    const pos = flatOffsetToBlockPos(draftBlocks, sel.start);
+    const blockLen = getBlockPlainText(draftBlocks[pos.blockIndex]).length;
+    if (pos.localOffset === blockLen && pos.blockIndex < draftBlocks.length - 1) {
+      const replaced = replaceRangeAcrossBlocks(draftBlocks, sel.start, sel.start + 1, "");
+      const nextSel = {
+        anchor: replaced.caretOffset,
+        focus: replaced.caretOffset,
+        start: replaced.caretOffset,
+        end: replaced.caretOffset,
+      };
+      docHandleRef.current?.queueSelection(nextSel.anchor, nextSel.focus);
+      updateSelectionState(nextSel);
+      setDraftBlocks(replaced.blocks);
+      scheduleSave(selectedNote.id, draftTitle, replaced.blocks);
+      return true;
+    }
+
+    return false;
   }
 
-  function handleCanvasFillerClick() {
-    const lastBlock = draftBlocks[draftBlocks.length - 1];
-    if (!lastBlock) return;
-    const len = getBlockPlainText(lastBlock).length;
-    focusBlockAfterRender(lastBlock.id, len);
+  function handlePastePlainText(pastedText, sel) {
+    if (!selectedNote) return;
+    const replaced = replaceRangeAcrossBlocks(
+      draftBlocks,
+      sel.start,
+      sel.end,
+      pastedText,
+      [...typingStyles],
+    );
+    const nextSel = {
+      anchor: replaced.caretOffset,
+      focus: replaced.caretOffset,
+      start: replaced.caretOffset,
+      end: replaced.caretOffset,
+    };
+    docHandleRef.current?.queueSelection(nextSel.anchor, nextSel.focus);
+    updateSelectionState(nextSel);
+    setDraftBlocks(replaced.blocks);
+    scheduleSave(selectedNote.id, draftTitle, replaced.blocks);
   }
 
   if (!selectedNote) {
@@ -455,10 +557,10 @@ export function NoteEditor({ onMobileBack, onNoteDeleted } = {}) {
       )}
 
       <RichTextToolbar
-        activeBlockType={activeBlock?.type ?? "body"}
+        activeBlockType={activeBlockType}
         activeStyles={activeToolbarStyles}
         onSelectBlockType={handleSelectBlockType}
-        onToggleInlineStyle={(style) => handleToggleInlineStyle(activeBlock?.id, style)}
+        onToggleInlineStyle={(style) => handleToggleInlineStyle(style)}
       />
 
       <div>
@@ -472,9 +574,9 @@ export function NoteEditor({ onMobileBack, onNoteDeleted } = {}) {
           value={draftTitle}
           onChange={(event) => handleTitleChange(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && draftBlocks[0]) {
+            if (event.key === "Enter") {
               event.preventDefault();
-              focusBlockAfterRender(draftBlocks[0].id, 0);
+              docHandleRef.current?.focusAt(0, 0);
             }
           }}
           placeholder={t("noteTitlePlaceholder")}
@@ -483,30 +585,19 @@ export function NoteEditor({ onMobileBack, onNoteDeleted } = {}) {
         />
       </div>
 
-      <div className="flex flex-1 flex-col gap-1.5">
-        {draftBlocks.map((block, index) => (
-          <RichTextBlock
-            key={block.id}
-            block={block}
-            listPrefix={listPrefixes[index]}
-            placeholder={index === 0 ? t("noteBodyPlaceholder") : ""}
-            registerHandle={registerBlockHandle}
-            onFocusBlock={handleFocusBlock}
-            onSelectionChange={handleSelectionChange}
-            onTextInput={handleTextInput}
-            onToggleInlineStyle={handleToggleInlineStyle}
-            onEnter={handleEnter}
-            onBackspaceAtStart={handleBackspaceAtStart}
-            onNavigateBlock={handleNavigateBlock}
-          />
-        ))}
-
-        <div
-          aria-hidden="true"
-          onClick={handleCanvasFillerClick}
-          className="min-h-[12rem] flex-1 cursor-text"
-        />
-      </div>
+      <RichTextDocument
+        blocks={draftBlocks}
+        listPrefixes={listPrefixes}
+        placeholder={t("noteBodyPlaceholder")}
+        registerHandle={registerDocHandle}
+        onSelectionChange={handleSelectionChange}
+        onDomInput={handleDomInput}
+        onToggleInlineStyle={handleToggleInlineStyle}
+        onEnter={handleEnter}
+        onBackspace={handleBackspace}
+        onDeleteKey={handleDeleteKey}
+        onPastePlainText={handlePastePlainText}
+      />
 
       <ConfirmDialog
         open={showDeleteDialog}

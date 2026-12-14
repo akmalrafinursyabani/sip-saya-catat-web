@@ -376,6 +376,239 @@ export function computeListPrefixes(blocks = []) {
 }
 
 /**
+ * Joins all blocks into a single flat string with `\n` separators (mirroring Android's DocumentEditor).
+ */
+export function blocksToFlatText(blocks = []) {
+  return blocks.map((block) => getBlockPlainText(block)).join("\n");
+}
+
+/**
+ * Maps a flat document offset (counting 1 virtual `\n` between adjacent blocks)
+ * to `{ blockIndex, localOffset }`.
+ */
+export function flatOffsetToBlockPos(blocks = [], flatOffset = 0) {
+  if (blocks.length === 0) return { blockIndex: 0, localOffset: 0 };
+
+  let remaining = Math.max(0, flatOffset);
+  for (let i = 0; i < blocks.length; i += 1) {
+    const len = getBlockPlainText(blocks[i]).length;
+    if (remaining <= len || i === blocks.length - 1) {
+      return { blockIndex: i, localOffset: Math.min(remaining, len) };
+    }
+    remaining -= len + 1;
+  }
+  const lastIdx = blocks.length - 1;
+  return { blockIndex: lastIdx, localOffset: getBlockPlainText(blocks[lastIdx]).length };
+}
+
+/**
+ * Maps `{ blockIndex, localOffset }` back to a flat document offset.
+ */
+export function blockPosToFlatOffset(blocks = [], blockIndex = 0, localOffset = 0) {
+  let offset = 0;
+  const clampedBlock = Math.max(0, Math.min(blockIndex, Math.max(0, blocks.length - 1)));
+  for (let i = 0; i < clampedBlock; i += 1) {
+    offset += getBlockPlainText(blocks[i]).length + 1;
+  }
+  const blockLen = blocks[clampedBlock] ? getBlockPlainText(blocks[clampedBlock]).length : 0;
+  return offset + Math.max(0, Math.min(localOffset, blockLen));
+}
+
+/**
+ * Returns the Set of inline styles active across a flat document selection `[startFlat, endFlat]`.
+ * Works seamlessly across both single-block and multi-block selections.
+ */
+export function getActiveStylesAcrossBlocks(blocks = [], startFlat = 0, endFlat = startFlat) {
+  if (blocks.length === 0) return new Set();
+  const minFlat = Math.min(startFlat, endFlat);
+  const maxFlat = Math.max(startFlat, endFlat);
+
+  const startPos = flatOffsetToBlockPos(blocks, minFlat);
+  const endPos = flatOffsetToBlockPos(blocks, maxFlat);
+
+  if (startPos.blockIndex === endPos.blockIndex) {
+    return getActiveStylesAtRange(
+      blocks[startPos.blockIndex].spans,
+      startPos.localOffset,
+      endPos.localOffset,
+    );
+  }
+
+  // Multi-block highlighted range: a style is active iff every selected character has it
+  const selectedChars = [];
+  for (let i = startPos.blockIndex; i <= endPos.blockIndex; i += 1) {
+    const chars = expandSpansToChars(blocks[i].spans);
+    const from = i === startPos.blockIndex ? startPos.localOffset : 0;
+    const to = i === endPos.blockIndex ? endPos.localOffset : chars.length;
+    for (let c = from; c < to; c += 1) {
+      selectedChars.push(chars[c]);
+    }
+  }
+
+  if (selectedChars.length === 0) return new Set();
+
+  const active = new Set();
+  for (const style of INLINE_STYLES) {
+    if (selectedChars.every((ch) => ch.styles.includes(style))) {
+      active.add(style);
+    }
+  }
+  return active;
+}
+
+/**
+ * Toggles an inline style across a flat document selection `[startFlat, endFlat]`,
+ * spanning one or multiple blocks cleanly.
+ */
+export function toggleStyleAcrossBlocks(blocks = [], startFlat = 0, endFlat = startFlat, style) {
+  if (!INLINE_STYLE_SET.has(style) || blocks.length === 0) return blocks;
+  const minFlat = Math.min(startFlat, endFlat);
+  const maxFlat = Math.max(startFlat, endFlat);
+  if (minFlat === maxFlat) return blocks;
+
+  const startPos = flatOffsetToBlockPos(blocks, minFlat);
+  const endPos = flatOffsetToBlockPos(blocks, maxFlat);
+
+  if (startPos.blockIndex === endPos.blockIndex) {
+    return blocks.map((block, idx) =>
+      idx === startPos.blockIndex
+        ? {
+            ...block,
+            spans: toggleSpanStyle(block.spans, startPos.localOffset, endPos.localOffset, style),
+          }
+        : block,
+    );
+  }
+
+  const activeAcross = getActiveStylesAcrossBlocks(blocks, minFlat, maxFlat);
+  const shouldRemove = activeAcross.has(style);
+
+  return blocks.map((block, idx) => {
+    if (idx < startPos.blockIndex || idx > endPos.blockIndex) return block;
+    const chars = expandSpansToChars(block.spans);
+    const from = idx === startPos.blockIndex ? startPos.localOffset : 0;
+    const to = idx === endPos.blockIndex ? endPos.localOffset : chars.length;
+
+    for (let c = from; c < to; c += 1) {
+      const next = new Set(chars[c].styles);
+      if (shouldRemove) next.delete(style);
+      else next.add(style);
+      chars[c].styles = normalizeStyles([...next]);
+    }
+    return { ...block, spans: collapseCharsToSpans(chars) };
+  });
+}
+
+/**
+ * Applies `nextType` (e.g., "h1", "body", "bullet_list") to every block touched by `[startFlat, endFlat]`.
+ */
+export function setBlockTypeAcrossRange(blocks = [], startFlat = 0, endFlat = startFlat, nextType) {
+  if (!BLOCK_TYPE_SET.has(nextType) || blocks.length === 0) return blocks;
+  const minFlat = Math.min(startFlat, endFlat);
+  const maxFlat = Math.max(startFlat, endFlat);
+  const startPos = flatOffsetToBlockPos(blocks, minFlat);
+  const endPos = flatOffsetToBlockPos(blocks, maxFlat);
+
+  return blocks.map((block, idx) =>
+    idx >= startPos.blockIndex && idx <= endPos.blockIndex ? { ...block, type: nextType } : block,
+  );
+}
+
+/**
+ * Replaces a flat document range `[startFlat, endFlat]` with `insertedText` (which may contain `\n`),
+ * preserving inline styles on untouched prefix/suffix text across merged blocks.
+ * Returns `{ blocks, caretOffset }`.
+ */
+export function replaceRangeAcrossBlocks(
+  blocks = [],
+  startFlat = 0,
+  endFlat = startFlat,
+  insertedText = "",
+  activeTypingStyles = null,
+) {
+  const safeBlocks = normalizeBlocks(blocks);
+  const minFlat = Math.min(startFlat, endFlat);
+  const maxFlat = Math.max(startFlat, endFlat);
+  const startPos = flatOffsetToBlockPos(safeBlocks, minFlat);
+  const endPos = flatOffsetToBlockPos(safeBlocks, maxFlat);
+
+  const firstBlock = safeBlocks[startPos.blockIndex];
+  const lastBlock = safeBlocks[endPos.blockIndex];
+  const prefixChars = expandSpansToChars(firstBlock.spans).slice(0, startPos.localOffset);
+  const suffixChars = expandSpansToChars(lastBlock.spans).slice(endPos.localOffset);
+
+  let insertStyles;
+  if (Array.isArray(activeTypingStyles)) {
+    insertStyles = normalizeStyles(activeTypingStyles);
+  } else if (prefixChars.length > 0) {
+    insertStyles = [...prefixChars[prefixChars.length - 1].styles];
+  } else if (suffixChars.length > 0) {
+    insertStyles = [...suffixChars[0].styles];
+  } else {
+    insertStyles = [];
+  }
+
+  const lines = String(insertedText).replace(/\r\n/g, "\n").split("\n");
+  const replacementBlocks = [];
+
+  if (lines.length === 1) {
+    const midChars = Array.from(lines[0], (ch) => ({ ch, styles: [...insertStyles] }));
+    replacementBlocks.push({
+      ...firstBlock,
+      spans: collapseCharsToSpans([...prefixChars, ...midChars, ...suffixChars]),
+    });
+  } else {
+    const firstMid = Array.from(lines[0], (ch) => ({ ch, styles: [...insertStyles] }));
+    replacementBlocks.push({
+      ...firstBlock,
+      spans: collapseCharsToSpans([...prefixChars, ...firstMid]),
+    });
+
+    const isList =
+      firstBlock.type === "bullet_list" ||
+      firstBlock.type === "numbered_list" ||
+      firstBlock.type === "alpha_list";
+    const continuationType = isList ? firstBlock.type : "body";
+
+    for (let i = 1; i < lines.length - 1; i += 1) {
+      const lineChars = Array.from(lines[i], (ch) => ({ ch, styles: [...insertStyles] }));
+      replacementBlocks.push({
+        id: createBlockId(),
+        type: continuationType,
+        spans: collapseCharsToSpans(lineChars),
+      });
+    }
+
+    const lastMid = Array.from(lines[lines.length - 1], (ch) => ({
+      ch,
+      styles: [...insertStyles],
+    }));
+    replacementBlocks.push({
+      id: createBlockId(),
+      type: continuationType,
+      spans: collapseCharsToSpans([...lastMid, ...suffixChars]),
+    });
+  }
+
+  const nextBlocks = [
+    ...safeBlocks.slice(0, startPos.blockIndex),
+    ...replacementBlocks,
+    ...safeBlocks.slice(endPos.blockIndex + 1),
+  ];
+
+  const finalBlockIndex = startPos.blockIndex + lines.length - 1;
+  const finalLocalOffset =
+    lines.length === 1
+      ? startPos.localOffset + lines[0].length
+      : lines[lines.length - 1].length;
+
+  return {
+    blocks: nextBlocks,
+    caretOffset: blockPosToFlatOffset(nextBlocks, finalBlockIndex, finalLocalOffset),
+  };
+}
+
+/**
  * Prepares a note payload matching the exact Backend API Zod `updateNoteSchema`
  * and Android Moshi/Room contract.
  */

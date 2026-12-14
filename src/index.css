@@ -123,17 +123,41 @@ dialog::backdrop {
   overscroll-behavior: contain;
 }
 
-/* Rich-text block editor styling */
-.rich-block-editable {
-  outline: none;
+/* Unified single-surface rich-text document editor */
+.rich-doc-surface {
+  position: relative;
   word-break: break-word;
   white-space: pre-wrap;
 }
 
-.rich-block-editable.is-empty::before {
+.rich-doc-surface.is-empty::before {
   content: attr(data-placeholder);
+  position: absolute;
+  top: 0.125rem;
+  left: 0.25rem;
   color: var(--text-muted);
   opacity: 0.75;
+  pointer-events: none;
+}
+
+.rich-doc-block {
+  min-height: 1.65rem;
+}
+
+.rich-doc-block[data-list-prefix] {
+  position: relative;
+  padding-left: 2rem;
+}
+
+.rich-doc-block[data-list-prefix]::before {
+  content: attr(data-list-prefix);
+  position: absolute;
+  left: 0.5rem;
+  top: 0.125rem;
+  min-width: 1.25rem;
+  font-weight: 600;
+  color: var(--brand-primary);
+  user-select: none;
   pointer-events: none;
 }
 
