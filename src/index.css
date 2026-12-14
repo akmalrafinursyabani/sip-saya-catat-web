@@ -107,3 +107,17 @@ dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
 }
+
+/* Rich-text block editor styling */
+.rich-block-editable {
+  outline: none;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.rich-block-editable.is-empty::before {
+  content: attr(data-placeholder);
+  color: var(--text-muted);
+  opacity: 0.75;
+  pointer-events: none;
+}

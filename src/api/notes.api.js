@@ -18,6 +18,14 @@ export function createNote({ title = "", blocks }) {
   });
 }
 
+export function updateNoteById(noteId, { title, blocks, updatedAt }) {
+  return apiRequest(`/notes/${encodeURIComponent(noteId)}`, {
+    method: "PUT",
+    body: { title, blocks, updatedAt },
+    context: "notes",
+  });
+}
+
 export function deleteNoteById(noteId) {
   return apiRequest(`/notes/${encodeURIComponent(noteId)}`, {
     method: "DELETE",
