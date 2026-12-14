@@ -21,7 +21,7 @@ function ToolbarButton({
         event.preventDefault();
       }}
       onClick={onClick}
-      className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border px-2.5 text-sm font-semibold transition-colors ${className}`}
+      className={`ssc-btn-surface inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border px-2.5 text-sm font-semibold ${className}`}
       style={{
         backgroundColor: active ? "var(--brand-container)" : "var(--bg-canvas)",
         color: active ? "var(--brand-on-container)" : "var(--text-primary)",

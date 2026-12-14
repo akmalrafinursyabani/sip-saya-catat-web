@@ -21,7 +21,7 @@ import { RichTextToolbar } from "./RichTextToolbar.jsx";
 
 const AUTOSAVE_DEBOUNCE_MS = 600;
 
-export function NoteEditor() {
+export function NoteEditor({ onMobileBack, onNoteDeleted } = {}) {
   const { locale, t } = useLocale();
   const { selectedNote, updateNoteLocal, saveNote, removeNote, isMutating } = useNotes();
 
@@ -392,6 +392,25 @@ export function NoteEditor() {
         style={{ borderColor: "var(--border-subtle)" }}
       >
         <div className="flex flex-wrap items-center gap-2.5 text-xs font-semibold">
+          {onMobileBack && (
+            <button
+              type="button"
+              aria-label={t("backToNotesAria")}
+              onClick={async () => {
+                await flushPendingSave();
+                onMobileBack();
+              }}
+              className="ssc-btn-surface inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-semibold md:hidden"
+              style={{
+                borderColor: "var(--border-subtle)",
+                backgroundColor: "var(--bg-surface)",
+                color: "var(--text-primary)",
+              }}
+            >
+              <span aria-hidden="true">←</span>
+              {t("backToNotes")}
+            </button>
+          )}
           <span
             role="status"
             aria-live="polite"
@@ -414,7 +433,7 @@ export function NoteEditor() {
           type="button"
           disabled={isMutating}
           onClick={() => setShowDeleteDialog(true)}
-          className="min-h-[44px] rounded-xl border px-4 py-2 text-sm font-semibold transition-opacity hover:opacity-85 disabled:opacity-50"
+          className="ssc-btn-danger min-h-[44px] rounded-xl border px-4 py-2 text-sm font-semibold disabled:opacity-50"
           style={{
             borderColor: "var(--error-border)",
             color: "var(--error-text)",
@@ -495,14 +514,15 @@ export function NoteEditor() {
         body={t("deleteNoteConfirmBody")}
         confirmLabel={t("deleteNote")}
         cancelLabel={t("cancel")}
-        onConfirm={() => {
+        onConfirm={async () => {
           setShowDeleteDialog(false);
           if (saveTimerRef.current) {
             clearTimeout(saveTimerRef.current);
             saveTimerRef.current = null;
           }
           isDirtyRef.current = false;
-          removeNote(selectedNote.id);
+          const removed = await removeNote(selectedNote.id);
+          if (removed) onNoteDeleted?.();
         }}
         onCancel={() => setShowDeleteDialog(false)}
         isDanger

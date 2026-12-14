@@ -14,7 +14,10 @@
   --bg-canvas: light-dark(#fafcfa, #111915);
   --bg-surface: light-dark(#ffffff, #17221d);
   --bg-subtle: light-dark(#e9f5ec, #1d2d25);
+  --bg-hover: light-dark(#dff0e4, #24392f);
+  --bg-hover-card: light-dark(#f0f8f2, #1c2c24);
   --brand-primary: light-dark(#2d6a4f, #84d2a4);
+  --brand-primary-hover: light-dark(#23553f, #9be0b8);
   --brand-on-primary: light-dark(#ffffff, #0d2b1d);
   --brand-container: light-dark(#d8f3dc, #204434);
   --brand-on-container: light-dark(#1b4332, #d8f3dc);
@@ -132,4 +135,49 @@ dialog::backdrop {
   color: var(--text-muted);
   opacity: 0.75;
   pointer-events: none;
+}
+
+/* Interactive hover feedback (pointer-fine devices only — avoids sticky hover on touch) */
+.ssc-btn-surface,
+.ssc-btn-primary,
+.ssc-btn-danger,
+.ssc-btn-icon,
+.ssc-card {
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ssc-btn-surface:not(:disabled):hover {
+    background-color: var(--bg-hover) !important;
+    border-color: var(--brand-primary) !important;
+  }
+
+  .ssc-btn-primary:not(:disabled):hover {
+    background-color: var(--brand-primary-hover) !important;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.14);
+  }
+
+  .ssc-btn-danger:not(:disabled):hover {
+    background-color: var(--error-bg) !important;
+  }
+
+  .ssc-btn-icon:not(:disabled):hover {
+    background-color: var(--bg-hover) !important;
+    color: var(--text-primary) !important;
+  }
+
+  .ssc-card:not(:disabled):hover {
+    background-color: var(--bg-hover-card) !important;
+    border-color: var(--brand-primary) !important;
+  }
+}
+
+/* Defer off-screen note card layout/paint on long lists */
+.ssc-note-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
 }

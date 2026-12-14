@@ -48,6 +48,8 @@ export const en = {
   noteTitleLabel: "Note title",
   noteTitlePlaceholder: "Note title…",
   noteBodyPlaceholder: "Start writing… (try - , 1. , or a. for lists)",
+  backToNotes: "Notes",
+  backToNotesAria: "Back to notes list",
   saveStatusSaved: "Saved to your account",
   saveStatusSaving: "Saving changes…",
   saveStatusUnsaved: "Editing…",

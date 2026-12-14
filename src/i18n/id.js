@@ -48,6 +48,8 @@ export const id = {
   noteTitleLabel: "Judul catatan",
   noteTitlePlaceholder: "Judul catatan…",
   noteBodyPlaceholder: "Mulai menulis… (ketik - , 1. , atau a. untuk daftar)",
+  backToNotes: "Catatan",
+  backToNotesAria: "Kembali ke daftar catatan",
   saveStatusSaved: "Tersimpan di akunmu",
   saveStatusSaving: "Menyimpan perubahan…",
   saveStatusUnsaved: "Sedang menulis…",
