@@ -55,7 +55,7 @@ export function ConfirmDialog({
           type="submit"
           value="cancel"
           autoFocus
-          className="min-h-[44px] rounded-xl border px-4 py-2 text-sm font-semibold"
+          className="ssc-btn-surface min-h-[44px] rounded-xl border px-4 py-2 text-sm font-semibold"
           style={{
             borderColor: "var(--border-subtle)",
             backgroundColor: "var(--bg-surface)",
@@ -67,7 +67,7 @@ export function ConfirmDialog({
         <button
           type="submit"
           value="confirm"
-          className="min-h-[44px] rounded-xl border px-4 py-2 text-sm font-semibold"
+          className={`${isDanger ? "ssc-btn-danger" : "ssc-btn-primary"} min-h-[44px] rounded-xl border px-4 py-2 text-sm font-semibold`}
           style={
             isDanger
               ? {

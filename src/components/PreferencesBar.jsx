@@ -25,7 +25,7 @@ export function PreferencesBar({ compact = false }) {
               type="button"
               aria-pressed={active}
               onClick={() => setLocale(item.code)}
-              className="min-h-[44px] min-w-[44px] rounded-xl border px-3 text-sm font-semibold transition-colors"
+              className="ssc-btn-surface min-h-[44px] min-w-[44px] rounded-xl border px-3 text-sm font-semibold"
               style={{
                 backgroundColor: active ? "var(--brand-container)" : "var(--bg-surface)",
                 color: active ? "var(--brand-on-container)" : "var(--text-muted)",
@@ -47,7 +47,7 @@ export function PreferencesBar({ compact = false }) {
               type="button"
               aria-pressed={active}
               onClick={() => setTheme(item.value)}
-              className="min-h-[44px] rounded-xl border px-3 text-xs font-semibold transition-colors"
+              className="ssc-btn-surface min-h-[44px] rounded-xl border px-3 text-xs font-semibold"
               style={{
                 backgroundColor: active ? "var(--brand-container)" : "var(--bg-surface)",
                 color: active ? "var(--brand-on-container)" : "var(--text-muted)",

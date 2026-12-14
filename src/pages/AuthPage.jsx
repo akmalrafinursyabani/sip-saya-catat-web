@@ -139,7 +139,7 @@ export function AuthPage() {
                   disabled={isSubmitting}
                   aria-pressed={active}
                   onClick={() => switchMode(tab.id)}
-                  className="min-h-[44px] flex-1 rounded-xl border px-3 text-sm font-semibold transition-colors"
+                  className="ssc-btn-surface min-h-[44px] flex-1 rounded-xl border px-3 text-sm font-semibold"
                   style={{
                     backgroundColor: active ? "var(--brand-container)" : "var(--bg-canvas)",
                     color: active ? "var(--brand-on-container)" : "var(--text-muted)",
@@ -260,7 +260,7 @@ export function AuthPage() {
                   aria-label={showPassword ? t("hidePassword") : t("showPassword")}
                   aria-describedby={visibilityWarnId}
                   onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute top-0 right-0 flex min-h-[48px] min-w-[48px] items-center justify-center rounded-xl"
+                  className="ssc-btn-icon absolute top-0 right-0 flex min-h-[48px] min-w-[48px] items-center justify-center rounded-xl"
                   style={{ color: "var(--text-muted)" }}
                 >
                   {showPassword ? (
@@ -287,7 +287,7 @@ export function AuthPage() {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="min-h-[48px] w-full rounded-xl px-4 py-3 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
+              className="ssc-btn-primary min-h-[48px] w-full rounded-xl px-4 py-3 text-sm font-semibold disabled:opacity-60"
               style={{
                 backgroundColor: "var(--brand-primary)",
                 color: "var(--brand-on-primary)",

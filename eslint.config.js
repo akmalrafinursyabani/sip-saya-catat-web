@@ -14,6 +14,8 @@ export default [
       },
       globals: {
         AbortController: "readonly",
+        Node: "readonly",
+        NodeFilter: "readonly",
         URL: "readonly",
         clearTimeout: "readonly",
         console: "readonly",

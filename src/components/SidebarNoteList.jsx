@@ -9,7 +9,7 @@ import { ConfirmDialog } from "./ConfirmDialog.jsx";
 import { FriendlyBanner } from "./FriendlyBanner.jsx";
 import { PreferencesBar } from "./PreferencesBar.jsx";
 
-export function SidebarNoteList() {
+export function SidebarNoteList({ visibilityClass = "flex", onOpenNote }) {
   const { user, signOut } = useAuth();
   const { locale, t } = useLocale();
   const {
@@ -34,7 +34,7 @@ export function SidebarNoteList() {
   return (
     <aside
       aria-label={t("appName")}
-      className="flex w-full flex-col border-b md:h-dvh md:w-80 md:shrink-0 md:border-r md:border-b-0 lg:w-96"
+      className={`${visibilityClass} min-h-dvh w-full flex-col border-b md:h-dvh md:w-80 md:shrink-0 md:border-r md:border-b-0 lg:w-96`}
       style={{
         backgroundColor: "var(--bg-surface)",
         borderColor: "var(--border-subtle)",
@@ -55,7 +55,7 @@ export function SidebarNoteList() {
             onClick={() => refreshNotes({ announce: true })}
             disabled={isLoading}
             aria-label={t("syncNotes")}
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border transition-opacity hover:opacity-85 disabled:opacity-50"
+            className="ssc-btn-surface inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border disabled:opacity-50"
             style={{
               borderColor: "var(--border-subtle)",
               backgroundColor: "var(--bg-canvas)",
@@ -77,9 +77,12 @@ export function SidebarNoteList() {
 
         <button
           type="button"
-          onClick={createNewNote}
+          onClick={async () => {
+            const created = await createNewNote();
+            if (created) onOpenNote?.();
+          }}
           disabled={isMutating}
-          className="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
+          className="ssc-btn-primary mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-60"
           style={{
             backgroundColor: "var(--brand-primary)",
             color: "var(--brand-on-primary)",
@@ -118,7 +121,7 @@ export function SidebarNoteList() {
                 type="button"
                 aria-label={t("clearSearch")}
                 onClick={() => setSearchQuery("")}
-                className="absolute top-0 right-0 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-sm font-bold"
+                className="ssc-btn-icon absolute top-0 right-0 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-sm font-bold"
                 style={{ color: "var(--text-muted)" }}
               >
                 ×
@@ -139,7 +142,7 @@ export function SidebarNoteList() {
                 type="button"
                 aria-pressed={active}
                 onClick={() => setSortOrder(option.value)}
-                className="min-h-[44px] flex-1 rounded-xl border px-3 text-xs font-semibold transition-colors"
+                className="ssc-btn-surface min-h-[44px] flex-1 rounded-xl border px-3 text-xs font-semibold"
                 style={{
                   backgroundColor: active ? "var(--brand-container)" : "var(--bg-canvas)",
                   color: active ? "var(--brand-on-container)" : "var(--text-muted)",
@@ -193,12 +196,15 @@ export function SidebarNoteList() {
               const isSelected = note.id === selectedNoteId;
               const previewText = extractNotePlainText(note.blocks);
               return (
-                <li key={note.id}>
+                <li key={note.id} className="ssc-note-item">
                   <button
                     type="button"
                     aria-current={isSelected ? "true" : undefined}
-                    onClick={() => setSelectedNoteId(note.id)}
-                    className="min-h-[44px] w-full rounded-2xl border p-3.5 text-left transition-colors"
+                    onClick={() => {
+                      setSelectedNoteId(note.id);
+                      onOpenNote?.();
+                    }}
+                    className="ssc-card min-h-[44px] w-full rounded-2xl border p-3.5 text-left"
                     style={{
                       backgroundColor: isSelected ? "var(--bg-subtle)" : "var(--bg-canvas)",
                       borderColor: isSelected ? "var(--brand-primary)" : "var(--border-subtle)",
@@ -226,7 +232,7 @@ export function SidebarNoteList() {
         <button
           type="button"
           onClick={() => setShowSignOutDialog(true)}
-          className="min-h-[44px] w-full rounded-xl border px-4 py-2 text-sm font-semibold transition-opacity hover:opacity-85"
+          className="ssc-btn-danger min-h-[44px] w-full rounded-xl border px-4 py-2 text-sm font-semibold"
           style={{
             borderColor: "var(--error-border)",
             color: "var(--error-text)",

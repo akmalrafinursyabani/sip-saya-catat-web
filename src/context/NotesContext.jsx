@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { createNote, deleteNoteById, fetchNotes } from "../api/notes.api.js";
+import { createNote, deleteNoteById, fetchNotes, updateNoteById } from "../api/notes.api.js";
+import { serializeNoteForApi } from "../utils/blockHelpers.js";
 import { filterAndSortNotes } from "../utils/notePreview.js";
 import { useAuth } from "./AuthContext.jsx";
 import { useLocale } from "./LocaleContext.jsx";
@@ -81,6 +82,41 @@ export function NotesProvider({ children }) {
     }
   }, [user, isMutating, signOut, showToast, t]);
 
+  const updateNoteLocal = useCallback((noteId, { title, blocks }) => {
+    const updatedAt = new Date().toISOString();
+    setNotes((prev) =>
+      prev.map((note) => (note.id === noteId ? { ...note, title, blocks, updatedAt } : note)),
+    );
+  }, []);
+
+  const saveNote = useCallback(
+    async (noteId, { title, blocks }) => {
+      if (!user) return null;
+      const payload = serializeNoteForApi({ title, blocks });
+      try {
+        const data = await updateNoteById(noteId, payload);
+        const saved = data.note;
+        setNotes((prev) =>
+          prev.map((note) => {
+            if (note.id !== noteId) return note;
+            // Preserve newer local edits if the user kept typing while the request was in flight
+            const localMs = Date.parse(note.updatedAt) || 0;
+            const savedMs = Date.parse(saved.updatedAt) || 0;
+            return localMs > savedMs ? note : saved;
+          }),
+        );
+        return saved;
+      } catch (err) {
+        if (err.kind === "SESSION_EXPIRED") {
+          signOut(err);
+          return null;
+        }
+        throw err;
+      }
+    },
+    [user, signOut],
+  );
+
   const removeNote = useCallback(
     async (noteId) => {
       if (!user || isMutating) return false;
@@ -135,6 +171,8 @@ export function NotesProvider({ children }) {
       error,
       refreshNotes,
       createNewNote,
+      updateNoteLocal,
+      saveNote,
       removeNote,
     }),
     [
@@ -149,6 +187,8 @@ export function NotesProvider({ children }) {
       error,
       refreshNotes,
       createNewNote,
+      updateNoteLocal,
+      saveNote,
       removeNote,
     ],
   );
