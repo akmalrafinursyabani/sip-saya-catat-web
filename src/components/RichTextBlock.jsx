@@ -255,6 +255,7 @@ export function RichTextBlock({
 
     if (isMod && (key === "b" || key === "i" || key === "u")) {
       event.preventDefault();
+      if (event.repeat) return;
       const styleMap = { b: "bold", i: "italic", u: "underline" };
       const offsets = getSelectionOffsetsInElement(editableRef.current) ?? {
         start: plainText.length,
@@ -330,7 +331,19 @@ export function RichTextBlock({
         onInput={handleInput}
         onPaste={handlePaste}
         onKeyDown={handleKeyDown}
-        onKeyUp={notifySelection}
+        onKeyUp={(event) => {
+          if (
+            event.key === "Control" ||
+            event.key === "Meta" ||
+            event.key === "Alt" ||
+            event.key === "Shift" ||
+            event.ctrlKey ||
+            event.metaKey
+          ) {
+            return;
+          }
+          notifySelection();
+        }}
         onMouseUp={notifySelection}
         className={`rich-block-editable min-h-[1.6rem] flex-1 rounded-md px-1 py-0.5 ${typographyClass} ${
           isEmpty ? "is-empty" : ""

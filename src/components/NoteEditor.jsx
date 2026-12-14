@@ -36,6 +36,7 @@ export function NoteEditor() {
 
   const titleInputId = useId();
   const blockHandlesRef = useRef(new Map());
+  const selectionRef = useRef({ blockId: null, start: 0, end: 0 });
   const saveTimerRef = useRef(null);
   const activeNoteIdRef = useRef(null);
   const lastSyncedUpdatedAtRef = useRef(null);
@@ -96,8 +97,10 @@ export function NoteEditor() {
     const normalized = normalizeBlocks(selectedNote.blocks);
     setDraftTitle(selectedNote.title ?? "");
     setDraftBlocks(normalized);
-    setActiveBlockId(normalized[0]?.id ?? null);
+    const firstId = normalized[0]?.id ?? null;
+    setActiveBlockId(firstId);
     setSelectionRange({ start: 0, end: 0 });
+    selectionRef.current = { blockId: firstId, start: 0, end: 0 };
     setTypingStyles(new Set());
     setSaveStatus("saved");
     setSaveError(null);
@@ -155,6 +158,7 @@ export function NoteEditor() {
   const focusBlockAfterRender = useCallback((blockId, offset) => {
     setActiveBlockId(blockId);
     setSelectionRange({ start: offset, end: offset });
+    selectionRef.current = { blockId, start: offset, end: offset };
     setTimeout(() => {
       blockHandlesRef.current.get(blockId)?.focusAt(offset, offset);
     }, 0);
@@ -187,11 +191,21 @@ export function NoteEditor() {
   }
 
   function handleSelectionChange(blockId, offsets) {
+    const prev = selectionRef.current;
+    const selectionMoved =
+      prev.blockId !== blockId || prev.start !== offsets.start || prev.end !== offsets.end;
+
+    selectionRef.current = { blockId, start: offsets.start, end: offsets.end };
     setActiveBlockId(blockId);
     setSelectionRange(offsets);
-    const block = draftBlocks.find((b) => b.id === blockId);
-    if (block) {
-      setTypingStyles(getActiveStylesAtRange(block.spans, offsets.start, offsets.end));
+
+    // Only sync typing styles from existing text when the caret/selection actually moved;
+    // otherwise keyup after Ctrl+B/I/U would immediately overwrite the toggled style!
+    if (selectionMoved) {
+      const block = draftBlocks.find((b) => b.id === blockId);
+      if (block) {
+        setTypingStyles(getActiveStylesAtRange(block.spans, offsets.start, offsets.end));
+      }
     }
   }
 
@@ -218,6 +232,7 @@ export function NoteEditor() {
       blockHandlesRef.current.get(blockId)?.queueSelection(adjustedStart, adjustedEnd);
     }
 
+    selectionRef.current = { blockId, start: adjustedStart, end: adjustedEnd };
     setDraftBlocks(nextBlocks);
     setSelectionRange({ start: adjustedStart, end: adjustedEnd });
     scheduleSave(selectedNote.id, draftTitle, nextBlocks);
@@ -242,6 +257,9 @@ export function NoteEditor() {
       explicitOffsets ??
       blockHandlesRef.current.get(targetId)?.getSelectionOffsets() ??
       selectionRange;
+
+    selectionRef.current = { blockId: targetId, start: offsets.start, end: offsets.end };
+    setSelectionRange(offsets);
 
     if (offsets.start < offsets.end) {
       const nextSpans = toggleSpanStyle(targetBlock.spans, offsets.start, offsets.end, style);
