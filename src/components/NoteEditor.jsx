@@ -535,14 +535,17 @@ export function NoteEditor({ onMobileBack, onNoteDeleted } = {}) {
           type="button"
           disabled={isMutating}
           onClick={() => setShowDeleteDialog(true)}
-          className="ssc-btn-danger min-h-[44px] rounded-xl border px-4 py-2 text-sm font-semibold disabled:opacity-50"
+          className="ssc-btn-danger inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-semibold disabled:opacity-50"
           style={{
             borderColor: "var(--error-border)",
             color: "var(--error-text)",
             backgroundColor: "transparent",
           }}
         >
-          {t("deleteNote")}
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+            <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
+          </svg>
+          {t("deleteNoteButton")}
         </button>
       </div>
 
@@ -604,7 +607,9 @@ export function NoteEditor({ onMobileBack, onNoteDeleted } = {}) {
         title={t("deleteNoteConfirmTitle")}
         body={t("deleteNoteConfirmBody")}
         confirmLabel={t("deleteNote")}
+        confirmCountdownLabel={(seconds) => t("deleteNoteCountdown", { seconds })}
         cancelLabel={t("cancel")}
+        countdownMs={2000}
         onConfirm={async () => {
           setShowDeleteDialog(false);
           if (saveTimerRef.current) {

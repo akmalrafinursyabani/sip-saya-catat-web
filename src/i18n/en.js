@@ -65,7 +65,10 @@ export const en = {
   toolbarBulletList: "Bulleted list",
   toolbarNumberedList: "Numbered list",
   toolbarAlphaList: "Alphabetical list",
-  deleteNote: "Delete note",
+  deleteNote: "Delete",
+  deleteNoteButton: "Delete note",
+  deleteNoteCountdown: "Delete ({seconds}s)",
+  deleteNoteAria: "Delete {title}",
   deleteNoteConfirmTitle: "Delete this note?",
   deleteNoteConfirmBody: "This note will be removed from your synced list across devices.",
 
