@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ApiClientError, mapHttpError } from "../src/api/client.js";
 import { en } from "../src/i18n/en.js";
 import { id as idDict } from "../src/i18n/id.js";
+import { redactSensitiveMeta } from "../src/utils/devLogger.js";
 import { getErrorCopy } from "../src/utils/errorCopy.js";
 
 const makeT = (dict) => (key) => dict[key] ?? key;
@@ -87,5 +88,25 @@ describe("getErrorCopy", () => {
         expect(`${copy.title ?? ""} ${copy.message}`).not.toMatch(forbidden);
       }
     }
+  });
+});
+
+describe("redactSensitiveMeta", () => {
+  it("redacts passwords, tokens, and authorization headers while keeping safe debug info", () => {
+    const clean = redactSensitiveMeta({
+      apiBaseUrl: "http://localhost:1411/api/v1",
+      password: "secretPassword123",
+      Authorization: "Bearer super-secret-jwt",
+      token: "abc",
+      kind: "TIMEOUT",
+    });
+
+    expect(clean).toEqual({
+      apiBaseUrl: "http://localhost:1411/api/v1",
+      password: "[REDACTED]",
+      Authorization: "[REDACTED]",
+      token: "[REDACTED]",
+      kind: "TIMEOUT",
+    });
   });
 });

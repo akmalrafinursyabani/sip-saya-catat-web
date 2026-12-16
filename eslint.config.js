@@ -2,7 +2,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 
 export default [
   {
-    ignores: ["node_modules/**", "dist/**", "coverage/**"],
+    ignores: ["node_modules/**", "dist/**", "coverage/**", ".vite/**"],
   },
   {
     files: ["**/*.{js,jsx}"],
