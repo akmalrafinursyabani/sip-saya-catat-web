@@ -2,7 +2,14 @@ import reactHooks from "eslint-plugin-react-hooks";
 
 export default [
   {
-    ignores: ["node_modules/**", "dist/**", "coverage/**", ".vite/**"],
+    ignores: [
+      "node_modules/**",
+      "dist/**",
+      "coverage/**",
+      ".vite/**",
+      "playwright-report/**",
+      "test-results/**",
+    ],
   },
   {
     files: ["**/*.{js,jsx}"],
@@ -23,6 +30,7 @@ export default [
         document: "readonly",
         fetch: "readonly",
         localStorage: "readonly",
+        process: "readonly",
         setInterval: "readonly",
         setTimeout: "readonly",
         window: "readonly",
