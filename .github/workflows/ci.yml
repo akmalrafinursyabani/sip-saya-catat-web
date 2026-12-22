@@ -38,3 +38,73 @@ jobs:
 
       - name: Build production bundle
         run: npm run build
+
+  e2e-playwright:
+    name: Playwright E2E (Desktop + Mobile)
+    needs: lint-test-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout Web repository
+        uses: actions/checkout@v4
+        with:
+          path: web
+
+      - name: Checkout Backend API repository (live E2E server)
+        uses: actions/checkout@v4
+        with:
+          repository: akmalrafinursyabani/sip-saya-catat-api
+          path: api
+
+      - name: Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: |
+            web/package-lock.json
+            api/package-lock.json
+
+      - name: Install Backend API dependencies & prepare isolated SQLite DB
+        working-directory: api
+        env:
+          DATABASE_URL: "file:./e2e.db"
+          JWT_SECRET: "playwright-ci-e2e-secret-key"
+        run: |
+          npm ci
+          npx prisma generate
+          npx prisma migrate deploy
+
+      - name: Install Web dependencies & Playwright Chromium
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run Playwright E2E Suite (Desktop 1280x800 + Mobile 390x844)
+        working-directory: web
+        env:
+          PORT: "1411"
+          DATABASE_URL: "file:./e2e.db"
+          JWT_SECRET: "playwright-ci-e2e-secret-key"
+          VITE_API_BASE_URL: "http://127.0.0.1:1411/api/v1"
+        run: npm run test:e2e
+
+      - name: Upload Playwright HTML Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-html-report
+          path: web/playwright-report/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Upload Failure Traces & Screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failure-artifacts
+          path: web/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
