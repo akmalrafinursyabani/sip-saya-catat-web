@@ -217,4 +217,96 @@ test.describe("Notes CRUD, Localization, Rich-Text & 2s Delete Guard (TC-005 to 
     await expect(page.getByText("Note deleted.")).toBeVisible();
     await expect(dashboard.sidebar).not.toContainText("Guard Me Safely");
   });
+
+  test("TC-006: note title boundary clamps at 200 characters and persists across reload", async ({
+    page,
+  }) => {
+    await signUpFreshUser(page, "titlelimit");
+    const dashboard = new DashboardPage(page);
+    const editor = new EditorPage(page);
+
+    await dashboard.createNewNote();
+
+    // Attempt to input 205 characters; React's handleTitleChange clamps with `.slice(0, 200)`
+    const expected200 = "A".repeat(200);
+    await editor.setTitle(`${expected200}BBBBB`);
+
+    await expect(editor.titleInput).toHaveValue(expected200);
+    await editor.waitUntilSaved();
+
+    // Reload to confirm the 200-char title passed API Zod validation and persisted in SQLite
+    await page.reload();
+    await expect(editor.titleInput).toHaveValue(expected200);
+  });
+
+  test("Sidebar search filters live, shows empty state, clears cleanly, and Latest/Oldest sort flips order", async ({
+    page,
+  }) => {
+    await signUpFreshUser(page, "searchsort");
+    const dashboard = new DashboardPage(page);
+    const editor = new EditorPage(page);
+
+    // Create two notes sequentially so their `updatedAt` timestamps are strictly ordered
+    await dashboard.createNewNote();
+    await editor.setTitle("Alpha Planning");
+    await editor.waitUntilSaved();
+
+    await dashboard.createNewNote();
+    await editor.setTitle("Zeta Retrospective");
+    await editor.waitUntilSaved();
+
+    // Default sort is "Latest": newest note ("Zeta") appears first
+    await expect(dashboard.latestSortButton).toHaveAttribute("aria-pressed", "true");
+    await expect(dashboard.noteCards).toHaveCount(2);
+    await expect(dashboard.noteCards.nth(0)).toContainText("Zeta Retrospective");
+    await expect(dashboard.noteCards.nth(1)).toContainText("Alpha Planning");
+
+    // Flip to "Oldest": earliest note ("Alpha") moves to the top
+    await dashboard.selectSort("oldest");
+    await expect(dashboard.oldestSortButton).toHaveAttribute("aria-pressed", "true");
+    await expect(dashboard.noteCards.nth(0)).toContainText("Alpha Planning");
+    await expect(dashboard.noteCards.nth(1)).toContainText("Zeta Retrospective");
+
+    // Search filters live via NotesContext `visibleNotes`
+    await dashboard.search("Alpha");
+    await expect(dashboard.noteCards).toHaveCount(1);
+    await expect(dashboard.noteCards.nth(0)).toContainText("Alpha Planning");
+
+    // Non-matching query displays the friendly empty search card
+    await dashboard.search("no-such-note-xyz");
+    await expect(dashboard.noteCards).toHaveCount(0);
+    await expect(dashboard.sidebar).toContainText("No matching notes yet");
+
+    // Clear search button restores all notes
+    await dashboard.clearSearch();
+    await expect(dashboard.searchInput).toHaveValue("");
+    await expect(dashboard.noteCards).toHaveCount(2);
+  });
+
+  test("Appearance theme switcher updates color-scheme meta tag and persists across reload", async ({
+    page,
+  }) => {
+    await signUpFreshUser(page, "theme");
+    const dashboard = new DashboardPage(page);
+    const colorSchemeMeta = page.locator('meta[name="color-scheme"]');
+
+    // Switch to Dark -> updates <meta name="color-scheme"> and persists via localStorage
+    await dashboard.selectTheme("Dark");
+    await expect(dashboard.themeButton("Dark")).toHaveAttribute("aria-pressed", "true");
+    await expect(colorSchemeMeta).toHaveAttribute("content", "dark");
+
+    await page.reload();
+    await expect(dashboard.themeButton("Dark")).toHaveAttribute("aria-pressed", "true");
+    await expect(colorSchemeMeta).toHaveAttribute("content", "dark");
+
+    // Switch to Light -> updates immediately
+    await dashboard.selectTheme("Light");
+    await expect(dashboard.themeButton("Light")).toHaveAttribute("aria-pressed", "true");
+    await expect(colorSchemeMeta).toHaveAttribute("content", "light");
+
+    // Switch back to System -> restores "light dark"
+    await dashboard.selectTheme("System");
+    await expect(dashboard.themeButton("System")).toHaveAttribute("aria-pressed", "true");
+    await expect(colorSchemeMeta).toHaveAttribute("content", "light dark");
+  });
 });
